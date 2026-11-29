@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -225,7 +226,7 @@ namespace Palmmedia.ReportGenerator.Core.Parser
             {
                 foreach (var e in ae.Flatten().InnerExceptions)
                 {
-                    if (e is UnsupportedParserException)
+                    if (e is UnsupportedParserException || e is ReportInputException)
                     {
                         throw e;
                     }
@@ -285,6 +286,8 @@ namespace Palmmedia.ReportGenerator.Core.Parser
         /// <returns>The Task.</returns>
         private Task CreateProducer(IReadOnlyCollection<string> reportFiles, BlockingCollection<ParserResult> collection)
         {
+            bool requireAllInputs = this.reportContext?.ReportConfiguration is ReportConfiguration configuration
+                && configuration.RequireAllReportInputs;
             return Task.Factory.StartNew(() =>
             {
                 try
@@ -318,6 +321,11 @@ namespace Palmmedia.ReportGenerator.Core.Parser
                             List<ParserResult> parserResults = isXml
                                 ? this.ParseXmlFile(reportFile).ToList()
                                 : this.ParseTextFile(File.ReadAllLines(reportFile)).ToList();
+                            if (requireAllInputs && parserResults.Count == 0)
+                            {
+                                throw new ReportInputException(reportFile, "No supported coverage report was found.");
+                            }
+
                             foreach (ParserResult parserResult in parserResults)
                             {
                                 collection.Add(parserResult);
@@ -330,7 +338,11 @@ namespace Palmmedia.ReportGenerator.Core.Parser
 
                             Logger.DebugFormat(Resources.FinishedParsingFile, reportFile, number, reportFiles.Count);
                         }
-                        catch (Exception ex) when (!(ex is UnsupportedParserException))
+                        catch (Exception ex) when (requireAllInputs && !(ex is ReportInputException))
+                        {
+                            throw new ReportInputException(reportFile, ex.Message, ex);
+                        }
+                        catch (Exception ex) when (!(ex is UnsupportedParserException) && !(ex is ReportInputException))
                         {
                             Logger.ErrorFormat(Resources.ErrorDuringReadingReport, reportFile, GetHumanReadableFileSize(reportFile), ex.GetExceptionMessageForDisplay());
                         }
@@ -416,6 +428,7 @@ namespace Palmmedia.ReportGenerator.Core.Parser
                 {
                     Logger.Debug(Resources.PreprocessingReport);
                     new CoberturaReportPreprocessor().Execute(item);
+                    this.ProjectCoberturaLines(item);
 
                     Logger.DebugFormat(Resources.InitiatingParser, "Cobertura");
                     yield return new CoberturaParser(this.assemblyFilter, this.classFilter, this.fileFilter)
@@ -427,6 +440,43 @@ namespace Palmmedia.ReportGenerator.Core.Parser
                 {
                     Logger.DebugFormat(Resources.InitiatingParser, "mprof");
                     yield return new MProfParser(this.assemblyFilter, this.classFilter, this.fileFilter).Parse(item);
+                }
+            }
+        }
+
+        private void ProjectCoberturaLines(XElement report)
+        {
+            var projection = (this.reportContext?.ReportConfiguration as ReportConfiguration)?.CoberturaLineProjection;
+            if (projection == null)
+            {
+                return;
+            }
+
+            foreach (var @class in report.Descendants("class"))
+            {
+                var filePath = @class.Attribute("filename")?.Value;
+                if (filePath == null)
+                {
+                    continue;
+                }
+
+                foreach (var line in @class.Descendants("line").ToArray())
+                {
+                    var number = line.Attribute("number");
+                    if (number == null)
+                    {
+                        continue;
+                    }
+
+                    var physical = projection(filePath, int.Parse(number.Value, CultureInfo.InvariantCulture));
+                    if (physical.HasValue)
+                    {
+                        number.Value = physical.Value.ToString(CultureInfo.InvariantCulture);
+                    }
+                    else
+                    {
+                        line.Remove();
+                    }
                 }
             }
         }

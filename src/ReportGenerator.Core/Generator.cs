@@ -65,6 +65,10 @@ namespace Palmmedia.ReportGenerator.Core
                 Logger.Error(ex.GetExceptionMessageForDisplay());
                 return (false, null);
             }
+            catch (ReportInputException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 Logger.Error(ex.GetExceptionMessageForDisplay());
@@ -194,6 +198,10 @@ namespace Palmmedia.ReportGenerator.Core
             {
                 Logger.Error(ex.GetExceptionMessageForDisplay());
                 return (false, null);
+            }
+            catch (ReportInputException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

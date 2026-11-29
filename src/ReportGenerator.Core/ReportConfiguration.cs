@@ -255,6 +255,17 @@ namespace Palmmedia.ReportGenerator.Core
         public IReadOnlyCollection<string> SourcePathMappingAnchors { get; set; } = Array.Empty<string>();
 
         /// <summary>
+        /// Gets or sets whether a single unreadable or unrecognized input must prevent report generation.
+        /// </summary>
+        public bool RequireAllReportInputs { get; set; }
+
+        /// <summary>
+        /// Gets or sets the projection of Cobertura document line numbers to physical source rows.
+        /// A null result omits a row whose physical location cannot be established.
+        /// </summary>
+        public Func<string, int, int?> CoberturaLineProjection { get; set; }
+
+        /// <summary>
         /// Gets the history directory.
         /// </summary>
         public string HistoryDirectory { get; }
